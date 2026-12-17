@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hilen packages</title>
+<title>@title@</title>
 <style>
 :root {
   color-scheme: light dark;
@@ -17,8 +17,8 @@
   }
 }
 * { box-sizing: border-box }
-body { margin: auto; max-width: 880px; padding: 0 24px 48px; color: var(--ink); background: var(--bg); font: 16px/1.5 system-ui,sans-serif }
-header, form, li, .labels { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+body { margin: auto; max-width: 1120px; padding: 0 24px 48px; color: var(--ink); background: var(--bg); font: 16px/1.5 system-ui,sans-serif }
+header, form, .heading, .filehead { display: flex; align-items: center; justify-content: space-between; gap: 12px }
 header { padding: 24px 0; border-bottom: 1px solid var(--line) }
 a { color: var(--accent); text-underline-offset: 4px }
 .brand { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; font-size: 20px; text-decoration: none; color: var(--ink) }
@@ -31,19 +31,77 @@ input::placeholder { color: var(--muted) }
 button { font-weight: 600; border: none; color: var(--bg); background: var(--accent); cursor: pointer }
 button:hover { filter: brightness(.9) }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 4px }
-.labels { margin: 32px 0 8px; font-size: 14px; color: var(--muted) }
+.package { display: grid; grid-template-columns: minmax(0, 1fr) 100px 196px minmax(180px, 21%); align-items: center; gap: 24px }
+.labels, .note { margin: 32px 0 8px; font-size: 14px; color: var(--muted) }
+.labels :last-child, .actions { text-align: right }
 ul { padding: 0; margin: 0; list-style: none }
 li { padding: 20px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
-h2 { display: inline; font: 650 20px/1.2 ui-monospace,monospace }
-span, p { color: var(--muted) }
+h2 { display: inline; margin: 0; font: 650 20px/1.2 ui-monospace,monospace }
+h2 a { text-decoration: none }
+a:hover { text-decoration: underline }
+span, p, small { color: var(--muted) }
 span { margin-left: 12px; font-size: 14px; font-variant-numeric: tabular-nums }
 p { margin: 4px 0 0 }
-code { padding: 8px 12px; border-radius: 8px; background: var(--tint); color: var(--accent); font: 14px/1.5 ui-monospace,monospace; user-select: all; max-width: 100% }
-@media (max-width: 600px) {
+small, .actions a { display: block; font-size: 14px }
+.actions a { margin-top: 8px }
+.downloads, .target { font-variant-numeric: tabular-nums }
+.downloads { text-align: right; padding-right: 16px }
+.downloads small { display: none }
+.target a { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 4px 0; text-decoration: none }
+.target a:hover { text-decoration: underline }
+aside h3 { margin: 12px 0 4px; color: var(--muted); font-size: 14px; scroll-margin-top: 16px }
+aside h3:target { background: var(--tint) }
+code { display: inline-block; padding: 8px 12px; border-radius: 8px; background: var(--tint); color: var(--accent); font: 14px/1.5 ui-monospace,monospace; user-select: all; max-width: 100%; overflow-wrap: anywhere }
+.back { display: inline-block; margin: 24px 0 16px }
+.heading h1 { margin: 0; overflow-wrap: anywhere }
+.versions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px 0 24px }
+.versions span { margin-left: auto }
+.versions strong, aside strong { background: var(--tint); color: var(--accent); border-radius: 6px; padding: 4px 8px }
+.browser { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 32px }
+aside, section { min-width: 0; overflow-wrap: anywhere }
+aside { padding: 16px 0; border-top: 1px solid var(--line) }
+aside h2 { display: block; font: 650 16px/1.5 system-ui,sans-serif }
+aside h2:not(:first-child) { margin: 24px 0 8px; padding-top: 16px; border-top: 1px solid var(--line) }
+aside p { font-size: 14px; margin: 0 0 8px }
+aside a, aside strong { display: block; padding: 8px; font: 14px/1.5 ui-monospace,monospace }
+aside a { text-decoration: none }
+aside a:hover { background: var(--tint); border-radius: 6px }
+aside > a { display: flex; justify-content: space-between; gap: 8px; font-family: system-ui,sans-serif }
+small { white-space: nowrap }
+section { align-self: start; border: 1px solid var(--line); border-radius: 12px; background: var(--field) }
+.filehead { padding: 16px 20px; border-bottom: 1px solid var(--line); font-size: 14px }
+.filehead a { flex-shrink: 0 }
+.filehead h2 { font-size: 16px }
+pre { margin: 0; padding: 16px 20px; white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font: 14px/1.65 ui-monospace,monospace; font-variant-ligatures: none }
+pre b { display: block; position: relative; min-height: 1.65em; padding-left: 6ch; font-weight: normal; scroll-margin-top: 64px }
+pre a { position: absolute; left: 0; width: 4ch; color: var(--muted); text-align: right; text-decoration: none; user-select: none }
+pre b:target, #binaries:target { background: var(--tint) }
+section p { padding: 16px }
+@media (max-width: 840px) {
+  .package { grid-template-columns: minmax(0,1fr) auto; gap: 12px 16px }
+  .labels :not(:first-child) { display: none }
+  .downloads { padding: 0 }
+  .downloads small { display: block }
+  .actions { max-width: 40vw }
+  .target { max-width: 196px }
+  .browser { grid-template-columns: minmax(0,1fr); gap: 16px }
+  aside { padding-bottom: 0 }
+  aside nav { display: flex; flex-wrap: wrap }
+  aside > a { padding-inline: 0 }
+  aside h2:not(:first-child) { margin-top: 12px }
+}
+@media (max-width: 560px) {
   body { padding-inline: 16px }
-  li { align-items: flex-start; flex-direction: column }
-  .labels :last-child { display: none }
   h1 { margin-top: 24px }
+  .heading { align-items: flex-start; flex-direction: column }
+  .versions span { width: 100% }
+  .package { grid-template-columns: minmax(0,1fr) 84px }
+  li.package > :first-child { grid-column: 1 / -1 }
+  .target { grid-row: 2; grid-column: 1 }
+  .target a { flex-wrap: wrap; row-gap: 0 }
+  .actions { max-width: none; grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left }
+  .actions a { margin: 0; flex-shrink: 0; padding-block: 12px }
+  .filehead, pre { padding: 12px }
 }
 </style>
 </head>
@@ -52,14 +110,6 @@ code { padding: 8px 12px; border-radius: 8px; background: var(--tint); color: va
   <a class="brand" href="/"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M14 2 26 8v12l-12 6-12-6V8zM2 8l12 6 12-6M14 14v12M8 5l12 6v5"/></svg>Hilen</a>
   <a href="https://hilen.dev/">Language website</a>
 </header>
-<main>
-<h1>Package registry</h1>
-<form role="search" action="/" method="get">
-  <input type="search" aria-label="Package name" placeholder="Package name" name="q" value="@query@">
-  <button>Search</button>
-</form>
-<div class="labels"><div>@count@</div><div>Install in your project</div></div>
-<ul>@items@</ul>
-</main>
+<main>@body@</main>
 </body>
 </html>

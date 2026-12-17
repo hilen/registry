@@ -10,7 +10,12 @@ Manifest { package: Package }
 schema(conn: db.Database) -> Result {
     conn.run("CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT UNIQUE NOT NULL)", [])?
     conn.run("CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, owner INTEGER NOT NULL, expires INTEGER NOT NULL)", [])?
-    conn.run("CREATE TABLE IF NOT EXISTS releases (name TEXT, version TEXT, owner INTEGER NOT NULL, folder TEXT NOT NULL, withdrawn INTEGER DEFAULT 0, major INTEGER, minor INTEGER, patch INTEGER, PRIMARY KEY(name,version))", [])
+    conn.run("CREATE TABLE IF NOT EXISTS releases (name TEXT, version TEXT, owner INTEGER NOT NULL, folder TEXT NOT NULL, withdrawn INTEGER DEFAULT 0, major INTEGER, minor INTEGER, patch INTEGER, PRIMARY KEY(name,version))", [])?
+    conn.run("CREATE TABLE IF NOT EXISTS downloads (name TEXT, version TEXT, total INTEGER NOT NULL, PRIMARY KEY(name,version))", [])
+}
+
+record_download(conn: db.Database, item: Release) -> Result {
+    conn.run("INSERT INTO downloads VALUES ($1,$2,1) ON CONFLICT(name,version) DO UPDATE SET total=total+1", [db.bind(item.name) db.bind(item.version)])
 }
 
 account(conn: db.Database, user: Account) -> Result<Account> {

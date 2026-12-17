@@ -66,3 +66,65 @@ test page_lists_only_the_latest_visible_versions {
     expect(missing.contains("No packages found") and missing.contains("&lt;bad&gt;"))
     expect(not missing.contains("<bad>"))
 }
+
+test downloads_survive_schema_setup_and_follow_the_version {
+    conn = sqlite.open_database(":memory:")!
+    schema(conn)!
+    user = Account { id: OFFICIAL login: "owner" }
+    old = Release { name: "test" version: "1.0.0" }
+    new_release = Release { name: "test" version: "2.0.0" }
+    publish(conn, user.clone(), old.clone(), "old")!
+    publish(conn, user, new_release.clone(), "new")!
+    record_download(conn, old.clone())!
+    record_download(conn, old)!
+    record_download(conn, new_release)!
+    schema(conn)!
+    expect(catalog_page(conn, "test")!.contains("3<small>downloads"))
+    expect(size_label(1024) == "1.0 KiB")
+    expect(size_label(1572864) == "1.5 MiB")
+}
+
+test source_browser_uses_only_the_published_files {
+    conn = sqlite.open_database(":memory:")!
+    schema(conn)!
+    folder = capture("mktemp", ["-d"])!.output.trim.clone()
+    write_file(join_path(folder.clone(), "index"), "hash export.hl\nhash macos-arm64.hllib\nhash libdemo.a\n")!
+    write_file(join_path(folder.clone(), "export.hl"), "<script>&\nanswer\n")!
+    write_file(join_path(folder.clone(), "hidden.hl"), "secret")!
+    write_file(join_path(folder.clone(), "macos-arm64.hllib"), "test")!
+    write_file(join_path(folder.clone(), "libdemo.a"), "abc")!
+    user = Account { id: 20 login: "anna" }
+    item = Release { name: "anna/demo" version: "1.0.0" }
+    publish(conn, user.clone(), item.clone(), folder.clone())!
+    record_download(conn, item.clone())!
+    page = source_page(conn, "/-/anna/demo/1.0.0/export.hl")!.value_or("")
+    expect(page.contains("1 download for 1.0.0"))
+    expect(page.contains("&lt;script&gt;&amp;") and not page.contains("<script>"))
+    expect(page.contains("4 B") and page.contains("3 B"))
+    expect(page.contains("/anna/demo/1.0.0/libdemo.a"))
+    expect(catalog_page(conn, "")!.contains("7 B"))
+    linux = capture("mktemp", ["-d"])!.output.trim.clone()
+    write_file(join_path(linux.clone(), "hilen.toml"), "[package]\nname='demo'\nversion='1.0.0'\n")!
+    write_file(join_path(linux.clone(), "linux-x64.hllib"), "linux")!
+    write_file(join_path(linux.clone(), "libdemo.a"), "linux archive")!
+    write_file(join_path(linux.clone(), "index"), "different export.hl\nhash linux-x64.hllib\nhash libdemo.a\n")!
+    seed = crypto.hex(crypto.secure_bytes(32)!)
+    store_release(conn, user.clone(), linux.clone(), false, seed.clone()) {
+        Ok(_) { expect(false) }
+        Err(reason) { expect(reason == "different package sources") }
+    }
+    write_file(join_path(linux.clone(), "index"), "hash export.hl\nhash linux-x64.hllib\nhash libdemo.a\n")!
+    expect(store_release(conn, user.clone(), linux, false, seed)! == "anna/demo/1.0.0/linux-x64")
+    both = source_page(conn, "/-/anna/demo/1.0.0/export.hl")!.value_or("")
+    expect(both.contains("macOS arm64") and both.contains("Linux x64"))
+    expect(both.contains("/anna/demo/1.0.0/linux-x64/libdemo.a"))
+    expect(both.contains("/anna/demo/1.0.0/linux-x64/linux-x64.hllib"))
+    catalog = catalog_page(conn, "")!
+    expect(catalog.contains("7 B") and catalog.contains("18 B"))
+    discard_upload(join_path(folder.clone(), "linux-x64"))!
+    expect(source_page(conn, "/-/anna/demo/1.0.0/hidden.hl")!.value_or("").is_empty)
+    expect(source_page(conn, "/-/anna/demo/1.0.0/libdemo.a")!.value_or("").is_empty)
+    withdraw(conn, user, item)!
+    expect(source_page(conn, "/-/anna/demo/1.0.0/export.hl")!.value_or("").is_empty)
+    discard_upload(folder)!
+}

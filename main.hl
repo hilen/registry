@@ -7,13 +7,29 @@ send_text(stream: web.HttpStream, status: I64, body: Text) -> Result {
 
 download(conn: db.Database, stream: web.HttpStream, target: Text) -> Result {
     parts = target.split("/")
-    if parts.count != 4 and parts.count != 5 { return Err("invalid path") }
-    name = if parts.count == 4 { parts[1].clone() } else { "{parts[1]}/{parts[2]}" }
+    if parts.count < 4 or parts.count > 6 { return Err("invalid path") }
+    at = parts.count - 2
+    extra = parts[at] == "linux-x64" or parts[at] == "macos-arm64"
+    if extra { at = at - 1 }
+    if at != 2 and at != 3 { return Err("invalid path") }
+    name = if at == 2 { parts[1].clone() } else { "{parts[1]}/{parts[2]}" }
     file = parts[parts.count - 1].clone()
     if file != "index" and file != "index.sig" and not release_file(file.clone()) { return Err("invalid file") }
-    folder = location(conn, Release { name: name version: parts[parts.count - 2].clone() })?
-    response = web.HttpHead { status: 200 headers: ["Content-Type": "application/octet-stream"] }
-    stream.send_file(response, join_path(folder, file))
+    item = Release { name: name version: parts[at].clone() }
+    folder = location(conn, item.clone())?
+    if extra {
+        folder = join_path(folder, parts[at + 1].clone())
+        if not folder_exists(folder) { return send_text(stream, 404, "Binary unavailable") }
+    }
+    response = web.HttpHead { status: 200 headers: ["Content-Type": "application/octet-stream" "Cache-Control": "no-store"] }
+    stream.send_file(response, join_path(folder, file.clone()))?
+    if file.ends_with(".hllib") {
+        record_download(conn, item) {
+            Ok {}
+            Err(reason) { eprint("Cannot record download: {reason}") }
+        }
+    }
+    Ok
 }
 
 route(conn: db.Database, stream: web.HttpStream, settings: Settings) -> Result {
@@ -21,6 +37,7 @@ route(conn: db.Database, stream: web.HttpStream, settings: Settings) -> Result {
     path = head.target.clone()
     if head.method == "GET" {
         if path == "/" or path.starts_with("/?") { return serve_page(conn, stream, path) }
+        if path.starts_with("/-/") { return serve_source(conn, stream, path) }
         if path == "/health" { return send_text(stream, 200, "ok") }
         if path.starts_with("/v1/packages?name=") or path.starts_with("/v1/packages?q=") {
             parts = path.split("=")

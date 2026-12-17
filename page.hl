@@ -14,8 +14,79 @@ escape_html(value: Text) -> Text {
     value.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split("\"").join("&quot;")
 }
 
+Entry {
+    name: Text
+    version: Text
+    folder: Text
+    downloads: I64
+}
+
+Artifact {
+    name: Text
+    size: I64
+    binary: Bool
+}
+
+artifacts(folder: Text) -> Result<[Artifact]> {
+    files: [Artifact] = []
+    index = join_path(folder, "index")
+    if not file_exists(index) { return Ok(files) }
+    for line in read_file(index)?.lines {
+        fields = line.split(" ")
+        if fields.count != 2 or not release_file(fields[1]) { continue }
+        name = fields[1].clone()
+        path = join_path(folder.clone(), name.clone())
+        if not file_exists(path) or is_symlink(path) { continue }
+        binary = name.ends_with(".hllib") or name.ends_with(".a")
+        files.append(Artifact { name: name size: file_info(path)?.size binary: binary })
+    }
+    Ok(files)
+}
+
+Build {
+    target: Text
+    title: Text
+    suffix: Text
+    files: [Artifact]
+    bytes: I64
+}
+
+builds(folder: Text, primary: [Artifact]) -> Result<[Build]> {
+    result: [Build] = []
+    for target in ["macos-arm64" "linux-x64"] {
+        suffix = if file_exists(join_path(folder, "{target}.hllib")) { "" } else { "/{target}" }
+        files = if suffix.is_empty { primary.clone() } else { artifacts("{folder}{suffix}")? }
+        binaries: [Artifact] = []
+        found = false
+        bytes = 0
+        for file in files {
+            if not file.binary { continue }
+            if file.name == "{target}.hllib" { found = true }
+            binaries.append(file.clone())
+            bytes += file.size
+        }
+        if found {
+            title = if target == "linux-x64" { "Linux x64" } else { "macOS arm64" }
+            result.append(Build { target: target.clone() title: title suffix: suffix files: binaries bytes: bytes })
+        }
+    }
+    Ok(result)
+}
+
+size_label(bytes: I64) -> Text {
+    if bytes < 1024 { return "{bytes} B" }
+    unit = if bytes < 1048576 { "KiB" } else { "MiB" }
+    divisor = if bytes < 1048576 { 1024 } else { 1048576 }
+    tenths = (bytes * 10 + divisor / 2) / divisor
+    "{tenths / 10}.{tenths % 10} {unit}"
+}
+
+layout(title: Text, body: Text) -> Text = PAGE.split("@title@").join(title).split("@body@").join(body)
+
+download_label(count: I64) -> Text = if count == 1 { "download" } else { "downloads" }
+
 catalog_page(conn: db.Database, query: Text) -> Result<Text> {
-    rows = conn.mapped<Release>("SELECT name,version FROM releases WHERE withdrawn=0 AND instr(name,lower($1))>0 ORDER BY name,major DESC,minor DESC,patch DESC", [db.bind(query.clone())])?
+    rows = conn.mapped<Entry>("SELECT name,version,folder,coalesce((SELECT sum(total) FROM downloads d WHERE d.name=r.name),0) AS downloads FROM releases r WHERE withdrawn=0 AND instr(name,lower($1))>0 ORDER BY name,major DESC,minor DESC,patch DESC", [db.bind(query.clone())])?
     items = ""
     previous = ""
     count = 0
@@ -24,20 +95,33 @@ catalog_page(conn: db.Database, query: Text) -> Result<Text> {
         previous = row.name.clone()
         name = escape_html(row.name.clone())
         version = escape_html(row.version)
-        items += "<li><div><h2>{name}</h2><span>{version}</span><p>{description(row.name)}</p></div><code>hl add {name}</code></li>\n"
+        url = "/-/{name}/{version}/export.hl"
+        target = ""
+        for build in builds(row.folder.clone(), artifacts(row.folder.clone())?)? {
+            target += "<a href=\"{url}#{build.target}\">{build.title}<small>{size_label(build.bytes)}</small></a>"
+        }
+        if target.is_empty { target = "Source only" }
+        items += "<li class=\"package\"><div><h2><a href=\"{url}\">{name}</a></h2><span>{version}</span><p>{description(row.name)}</p></div>"
+        items += "<div class=\"downloads\">{row.downloads}<small>{download_label(row.downloads)}</small></div><div class=\"target\">{target}</div>"
+        items += "<div class=\"actions\"><code>hl add {name}</code><a href=\"{url}\">Browse source</a></div></li>"
         count++
     }
     label = if count == 1 { "1 package" } else { "{count} packages" }
     if count == 0 {
         items = if query.is_empty { "<li>No packages have been published yet.</li>" } else { "<li>No packages found. <a href=\"/\">Show all packages</a></li>" }
     }
-    Ok(PAGE.split("@count@").join(label).split("@items@").join(items).split("@query@").join(escape_html(query)))
+    search = "<form role=\"search\" action=\"/\" method=\"get\"><input type=\"search\" aria-label=\"Package name\" placeholder=\"Package name\" name=\"q\" value=\"{escape_html(query)}\"><button>Search</button></form>"
+    labels = "<div class=\"package labels\"><div>{label}</div><div class=\"downloads\">Downloads</div><div>Binary size</div><div>Install and source</div></div>"
+    Ok(layout("Hilen packages", "<h1>Package registry</h1>{search}{labels}<ul>{items}</ul><p class=\"note\">Downloads count completed .hllib transfers across all versions. Sizes include native archives.</p>"))
+}
+
+send_page(stream: web.HttpStream, page: Text) -> Result {
+    head = web.HttpHead { status: 200 headers: ["Content-Type": "text/html; charset=utf-8" "Cache-Control": "no-store" "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"] }
+    stream.write_body(head, page.bytes)
 }
 
 serve_page(conn: db.Database, stream: web.HttpStream, path: Text) -> Result {
     input = if path.starts_with("/?q=") { path.part(4, path.size - 1).split("&")[0].clone() } else { "" }
     query = input.split("%2F").join("/").split("%2f").join("/").split("+").join(" ").trim.clone()
-    page = catalog_page(conn, query)?
-    head = web.HttpHead { status: 200 headers: ["Content-Type": "text/html; charset=utf-8" "Cache-Control": "no-store" "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"] }
-    stream.write_body(head, page.bytes)
+    send_page(stream, catalog_page(conn, query)?)
 }

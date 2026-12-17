@@ -1,5 +1,5 @@
 release_file(name: Text) -> Bool {
-    if name == "hilen.toml" or name == "macos-arm64.hllib" { return true }
+    if name == "hilen.toml" or name == "macos-arm64.hllib" or name == "linux-x64.hllib" { return true }
     if name == "LICENSE.txt" { return true }
     if name.starts_with(".") or not (name.ends_with(".hl") or name.ends_with(".c") or name.ends_with(".h") or name.starts_with("lib") and name.ends_with(".a")) { return false }
     for byte in name.bytes {
@@ -56,7 +56,8 @@ validate_upload(folder: Text) -> Result {
         path = join_path(folder, name.clone())
         hashes[name.clone()] = crypto.hex(crypto.sha256(read_bytes(path)?)?)
     }
-    for required in ["index" "hilen.toml" "export.hl" "macos-arm64.hllib"] {
+    if hashes.contains("macos-arm64.hllib") == hashes.contains("linux-x64.hllib") { return Err("expected one binary target") }
+    for required in ["index" "hilen.toml" "export.hl"] {
         if not hashes.contains(required) { return Err("incomplete release") }
     }
     seen: [Text: Bool] = [:]
@@ -71,6 +72,14 @@ validate_upload(folder: Text) -> Result {
     if seen.keys.count + 1 != hashes.keys.count { return Err("unlisted file") }
     Ok
 }
+source_hashes(index: Text) -> Text {
+    lines: [Text] = []
+    for line in index.lines {
+        if line.ends_with(".hl") or line.ends_with(" hilen.toml") { lines.append(line.clone()) }
+    }
+    lines.sorted.join("\n")
+}
+
 store_release(conn: db.Database, user: Account, folder: Text, official: Bool, key: Text) -> Result<Text> {
     manifest: Manifest = from_toml(read_file(join_path(folder, "hilen.toml"))?)?
     name = manifest.package.name.clone()
@@ -83,6 +92,17 @@ store_release(conn: db.Database, user: Account, folder: Text, official: Bool, ke
     version = manifest.package.version.clone()
     label = "{name}/{version}"
     index = read_file(join_path(folder, "index"))?
+    existing = conn.mapped<Location>("SELECT folder FROM releases WHERE name=$1 AND version=$2 AND owner=$3 AND withdrawn=0", [db.bind(name.clone()) db.bind(version.clone()) db.bind(user.id)])?
+    if not existing.is_empty {
+        base = existing[0].folder.clone()
+        target = if file_exists(join_path(folder, "linux-x64.hllib")) { "linux-x64" } else { "macos-arm64" }
+        extra = join_path(base, target.clone())
+        if file_exists(join_path(base, "{target}.hllib")) or folder_exists(extra) { return Err("binary already published") }
+        if source_hashes(read_file(join_path(base, "index"))?) != source_hashes(index) { return Err("different package sources") }
+        write_file(join_path(folder, "index.sig"), sign_index(key, "{label}/{target}\n{index}")?)?
+        rename(folder, extra)?
+        return Ok("{label}/{target}")
+    }
     write_file(join_path(folder, "index.sig"), sign_index(key, "{label}\n{index}")?)?
     publish(conn, user, Release { name: name version: version }, folder)?
     Ok(label)

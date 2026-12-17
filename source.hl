@@ -1,0 +1,73 @@
+source_page(conn: db.Database, path: Text) -> Result<Text?> {
+    parts = path.split("/")
+    if parts.count != 5 and parts.count != 6 { return Ok(None) }
+    name = if parts.count == 5 { parts[2].clone() } else { "{parts[2]}/{parts[3]}" }
+    version = parts[parts.count - 2].clone()
+    selected = parts[parts.count - 1].clone()
+    versions = conn.mapped<Entry>("SELECT r.name,r.version,folder,coalesce(total,0) AS downloads FROM releases r LEFT JOIN downloads d ON r.name=d.name AND r.version=d.version WHERE r.name=$1 AND withdrawn=0 ORDER BY major DESC,minor DESC,patch DESC", [db.bind(name.clone())])?
+    folder = ""
+    downloads = 0
+    links = ""
+    for entry in versions {
+        if entry.version == version {
+            folder = entry.folder.clone()
+            downloads = entry.downloads
+            links += "<strong aria-current=\"page\">{version}</strong>"
+        } else {
+            links += "<a href=\"/-/{name}/{entry.version}/export.hl\">{entry.version}</a>"
+        }
+    }
+    if folder.is_empty { return Ok(None) }
+    base = "/{name}/{version}"
+    binaries = ""
+    files = ""
+    source = ""
+    primary = artifacts(folder.clone())?
+    for build in builds(folder.clone(), primary)? {
+        binaries += "<h3 id=\"{build.target}\">{build.title}</h3>"
+        for file in build.files {
+            binaries += "<a download href=\"{base}{build.suffix}/{file.name}\">{file.name}<small title=\"{file.size} bytes\">{size_label(file.size)}</small></a>"
+        }
+    }
+    for file in primary {
+        if file.binary { continue }
+        if file.name == selected {
+            files += "<strong aria-current=\"page\">{selected}</strong>"
+            source = render_source(join_path(folder.clone(), selected.clone()), file.size)?
+        } else {
+            files += "<a href=\"/-{base}/{file.name}\">{file.name}</a>"
+        }
+    }
+    if source.is_empty { return Ok(None) }
+    if binaries.is_empty { binaries = "<p>No binary available</p>" }
+    top = "<a class=\"back\" href=\"/\">All packages</a><div class=\"heading\"><h1>{name}</h1><code>hl add {name} {version}</code></div>"
+    versions_bar = "<nav class=\"versions\" aria-label=\"Versions\">Versions {links}<span>{downloads} {download_label(downloads)} for {version}</span></nav>"
+    sidebar = "<aside><h2 id=\"binaries\">Binaries</h2>{binaries}<h2>Source files</h2><nav aria-label=\"Source files\">{files}</nav></aside>"
+    viewer = "<section><div class=\"filehead\"><h2>{selected}</h2><a download href=\"{base}/{selected}\">Download file</a></div>{source}</section>"
+    Ok(Some(layout("{name} {version} · {selected}", "{top}{versions_bar}<div class=\"browser\">{sidebar}{viewer}</div>")))
+}
+
+render_source(path: Text, size: I64) -> Result<Text> {
+    if size > 1048576 { return Ok("<p>Download this file to read it. The preview limit is 1 MiB.</p>") }
+    read_file(path) {
+        Ok(content) {
+            escaped = escape_html(content)
+            lines = escaped.lines
+            if lines.count > 5000 { return Ok("<pre tabindex=\"0\">{escaped}</pre>") }
+            numbered = ""
+            for i = 0..lines.count {
+                n = i + 1
+                numbered += "<b id=\"L{n}\"><a href=\"#L{n}\" aria-label=\"Line {n}\">{n}</a>{lines[i]}</b>"
+            }
+            return Ok("<pre tabindex=\"0\">{numbered}</pre>")
+        }
+        Err(_) { return Ok("<p>Download this file to view its contents.</p>") }
+    }
+}
+
+serve_source(conn: db.Database, stream: web.HttpStream, path: Text) -> Result {
+    source_page(conn, path)? {
+        Some(page) send_page(stream, page)
+        None send_text(stream, 404, "File or version not found")
+    }
+}
