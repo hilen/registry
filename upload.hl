@@ -1,0 +1,121 @@
+release_file(name: Text) -> Bool {
+    if name == "hilen.toml" or name == "macos-arm64.hllib" { return true }
+    if name == "LICENSE.txt" { return true }
+    if name.starts_with(".") or not (name.ends_with(".hl") or name.ends_with(".c") or name.ends_with(".h") or name.starts_with("lib") and name.ends_with(".a")) { return false }
+    for byte in name.bytes {
+        if byte >= 'a' and byte <= 'z' or byte >= 'A' and byte <= 'Z' or byte >= '0' and byte <= '9' or byte == '_' or byte == '.' or byte == '-' { continue }
+        return false
+    }
+    true
+}
+
+discard_upload(folder: Text) -> Result {
+    if folder_exists(folder) {
+        for name in read_folder(folder)? { remove_file(join_path(folder, name.clone()))? }
+        remove_folder(folder)?
+    }
+    Ok
+}
+
+receive(stream: web.HttpStream, head: web.HttpHead, folder: Text, limit: I64) -> Result {
+    stream.begin_form(head)?
+    total = 0
+    first = true
+    if folder_exists(folder) {
+        for name in read_folder(folder)? { total += file_info(join_path(folder, name.clone()))?.size }
+    }
+    while true {
+        stream.next_part? {
+            None { break }
+            Some(part) {
+                name = part.name.clone()
+                if first and name == "index" {
+                    discard_upload(folder.clone())?
+                    make_folder(folder)?
+                    total = 0
+                } else if not release_file(name.clone()) { return Err("invalid filename") }
+                first = false
+                file = open_file(join_path(folder, name), "a")?
+                while true {
+                    bytes = stream.part_chunk?
+                    if bytes.is_empty { break }
+                    total += bytes.count
+                    if total > limit { return Err("release too large") }
+                    file.write(bytes)?
+                }
+                file.close?
+            }
+        }
+    }
+    Ok
+}
+
+validate_upload(folder: Text) -> Result {
+    hashes: [Text: Text] = [:]
+    for name in read_folder(folder)? {
+        path = join_path(folder, name.clone())
+        hashes[name.clone()] = crypto.hex(crypto.sha256(read_bytes(path)?)?)
+    }
+    for required in ["index" "hilen.toml" "export.hl" "macos-arm64.hllib"] {
+        if not hashes.contains(required) { return Err("incomplete release") }
+    }
+    seen: [Text: Bool] = [:]
+    for line in read_file(join_path(folder, "index"))?.lines {
+        if line.is_empty { continue }
+        fields = line.split(" ")
+        if fields.count != 2 { return Err("invalid index") }
+        name = fields[1].clone()
+        if name == "index" or seen.contains(name) or not hashes.contains(name) or hashes[name] != fields[0] { return Err("invalid checksum") }
+        seen[name] = true
+    }
+    if seen.keys.count + 1 != hashes.keys.count { return Err("unlisted file") }
+    Ok
+}
+store_release(conn: db.Database, user: Account, folder: Text, official: Bool, key: Text) -> Result<Text> {
+    manifest: Manifest = from_toml(read_file(join_path(folder, "hilen.toml"))?)?
+    name = manifest.package.name.clone()
+    if name.is_empty or name.byte(0) < 'a' or name.byte(0) > 'z' or name == "std" { return Err("invalid name") }
+    for c in name.bytes {
+        if not (c >= 'a' and c <= 'z' or c >= '0' and c <= '9' or c == '_') { return Err("invalid name") }
+    }
+    if official and user.id != OFFICIAL { return Err("official packages are restricted") }
+    if not official { name = "{user.login}/{name}" }
+    version = manifest.package.version.clone()
+    label = "{name}/{version}"
+    index = read_file(join_path(folder, "index"))?
+    write_file(join_path(folder, "index.sig"), sign_index(key, "{label}\n{index}")?)?
+    publish(conn, user, Release { name: name version: version }, folder)?
+    Ok(label)
+}
+
+complete(conn: db.Database, user: Account, folder: Text, official: Bool, key: Text) -> Result<Text> {
+    validate_upload(folder.clone())?
+    destination = "data/{crypto.hex(crypto.secure_bytes(24)?)}"
+    rename(folder, destination.clone())?
+    store_release(conn, user, destination.clone(), official, key) {
+        Ok(label) Ok(label)
+        Err(why) {
+            discard_upload(destination)?
+            Err(why)
+        }
+    }
+}
+
+upload(conn: db.Database, user: Account, stream: web.HttpStream, head: web.HttpHead, limit: I64, key: Text) -> Result<Text> {
+    folder = "data/upload-{user.id}"
+    receive(stream, head.clone(), folder.clone(), limit) {
+        Ok {}
+        Err(why) {
+            discard_upload(folder)?
+            return Err(why)
+        }
+    }
+    if head.target == "/v1/part" { return Ok("accepted") }
+    complete(conn, user, folder.clone(), head.target == "/v1/official", key) {
+        Ok(label) Ok(label)
+        Err(why) {
+            discard_upload(folder)?
+            Err(why)
+        }
+    }
+}

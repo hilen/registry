@@ -1,0 +1,11 @@
+[package]
+name = "registry"
+
+[dependencies]
+db = { path = "../hilen/libraries/db" }
+sqlite = { path = "../hilen/libraries/sqlite" }
+web = { path = "../hilen/libraries/web" }
+crypto = { path = "../hilen/libraries/crypto" }
+
+[profile.debug]
+flags = ["-I../hilen/libraries/db/native", "-I../hilen/libraries/tls/native", "-I../hilen/libraries/crypto/native", "-L../hilen/target/native"]

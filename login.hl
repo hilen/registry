@@ -1,0 +1,66 @@
+Device { device_code: Text user_code: Text interval: I64 }
+Grant { access_token: Text }
+Failure { error: Text }
+
+github(arguments: [Text]) -> Result<Text> {
+    options = ["-q" "-fsS" "--max-time" "15" "--proto" "=https" "-H" "Accept: application/json"]
+    for arg in arguments { options.append(arg.clone()) }
+    result = capture("curl", options)?
+    if result.code != 0 { return Err("GitHub request failed") }
+    Ok(result.output.clone())
+}
+
+start_login(client: Text) -> Result<Text> {
+    response = github(["-d" "client_id={client}" "https://github.com/login/device/code"])?
+    device: Device = from_json(response)?
+    Ok("{device.user_code}\n{device.interval}\n{device.device_code}")
+}
+
+private_request(data: Text, flag: Text, url: Text) -> Result<Text> {
+    file = capture("mktemp", [])?
+    if file.code != 0 { return Err("cannot create request") }
+    path = file.output.trim.clone()
+    write_file(path.clone(), data)?
+    result = github([flag "@{path}" url])
+    remove_file(path)?
+    result
+}
+
+digest(text: Text) -> Result<Text> = Ok(crypto.hex(crypto.sha256(text.bytes)?))
+
+session(conn: db.Database, user: Account) -> Result<Text> {
+    owner = account(conn, user)?
+    token = crypto.hex(crypto.secure_bytes(32)?)
+    conn.run("DELETE FROM sessions WHERE expires <= $1", [db.bind(now.stamp)])?
+    conn.run("INSERT INTO sessions VALUES ($1,$2,$3)", [db.bind(digest(token.clone())?) db.bind(owner.id) db.bind(now.stamp + 2592000000)])?
+    Ok("Authorization: Bearer {token}")
+}
+
+finish_login(conn: db.Database, client: Text, code: Text) -> Result<Text> {
+    if code.is_empty or code.size > 256 { return Err("invalid device code") }
+    for c in code.bytes {
+        if not (c >= '0' and c <= '9' or c >= 'a' and c <= 'z' or c >= 'A' and c <= 'Z' or c == '_' or c == '-') { return Err("invalid device code") }
+    }
+    form = "client_id={client}&device_code={code}&grant_type=urn:ietf:params:oauth:grant-type:device_code"
+    response = private_request(form, "--data-binary", "https://github.com/login/oauth/access_token")?
+    grant: Grant = from_json<Grant>(response.clone()) {
+        Ok(value) value
+        Err(_) {
+            failure: Failure = from_json(response)?
+            if failure.error == "authorization_pending" or failure.error == "slow_down" { return Ok(failure.error) }
+            return Err("login failed")
+        }
+    }
+    info = private_request("Authorization: Bearer {grant.access_token}", "-H", "https://api.github.com/user")?
+    user: Account = from_json(info)?
+    session(conn, user)
+}
+
+authenticate(conn: db.Database, header: Text) -> Result<Account> {
+    prefix = "Bearer "
+    if not header.starts_with(prefix) or header.size != prefix.size + 64 { return Err("sign in first") }
+    hash = digest(header.part(prefix.size, header.size - 1).clone())?
+    rows = conn.mapped<Account>("SELECT id,login FROM accounts JOIN sessions ON owner=id WHERE digest=$1 AND expires>$2", [db.bind(hash) db.bind(now.stamp)])?
+    if rows.count != 1 { return Err("sign in first") }
+    Ok(rows[0].clone())
+}

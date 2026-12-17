@@ -1,0 +1,65 @@
+OFFICIAL = 10122409
+DEFAULT_LIMIT = 100000000
+
+Account { id: I64 login: Text }
+Release { name: Text version: Text }
+Location { folder: Text }
+Package { name: Text version: Text }
+Manifest { package: Package }
+
+schema(conn: db.Database) -> Result {
+    conn.run("CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, login TEXT UNIQUE NOT NULL)", [])?
+    conn.run("CREATE TABLE IF NOT EXISTS sessions (digest TEXT PRIMARY KEY, owner INTEGER NOT NULL, expires INTEGER NOT NULL)", [])?
+    conn.run("CREATE TABLE IF NOT EXISTS releases (name TEXT, version TEXT, owner INTEGER NOT NULL, folder TEXT NOT NULL, withdrawn INTEGER DEFAULT 0, major INTEGER, minor INTEGER, patch INTEGER, PRIMARY KEY(name,version))", [])
+}
+
+account(conn: db.Database, user: Account) -> Result<Account> {
+    lower = ""
+    for c in user.login.bytes {
+        if c >= 'A' and c <= 'Z' { lower += letter(I64(c) + 32) }
+        else if c >= 'a' and c <= 'z' or c >= '0' and c <= '9' or c == '-' { lower += letter(I64(c)) }
+        else { return Err("invalid login") }
+    }
+    if lower.is_empty or user.id < 1 { return Err("invalid account") }
+    conn.run("INSERT INTO accounts (id,login) VALUES ($1,$2) ON CONFLICT(id) DO NOTHING", [db.bind(user.id) db.bind(lower)])?
+    rows = conn.mapped<Account>("SELECT id,login FROM accounts WHERE id=$1", [db.bind(user.id)])?
+    Ok(rows[0].clone())
+}
+
+publish(conn: db.Database, user: Account, item: Release, folder: Text) -> Result {
+    parts = item.name.split("/")
+    if parts.count == 1 and user.id != OFFICIAL { return Err("official packages are restricted") }
+    if parts.count > 2 or parts.count == 2 and parts[0] != user.login { return Err("wrong owner") }
+    numbers = item.version.split(".")
+    if numbers.count != 3 { return Err("invalid version") }
+    fields: [I64] = []
+    for n in numbers {
+        if n.is_empty or n.size > 9 or n.size > 1 and n.starts_with("0") { return Err("invalid version") }
+        value = 0
+        for c in n.bytes {
+            if c < '0' or c > '9' { return Err("invalid version") }
+            value = value * 10 + I64(c) - 48
+        }
+        fields.append(value)
+    }
+    conn.run("INSERT INTO releases(name,version,owner,folder,major,minor,patch) VALUES ($1,$2,$3,$4,$5,$6,$7)", [db.bind(item.name) db.bind(item.version) db.bind(user.id) db.bind(folder) db.bind(fields[0]) db.bind(fields[1]) db.bind(fields[2])])
+}
+
+withdraw(conn: db.Database, user: Account, item: Release) -> Result {
+    rows = conn.query("SELECT 1 FROM releases WHERE name=$1 AND version=$2 AND owner=$3", [db.bind(item.name.clone()) db.bind(item.version.clone()) db.bind(user.id)])?
+    if rows.is_empty { return Err("no matching release") }
+    conn.run("UPDATE releases SET withdrawn=1 WHERE name=$1 AND version=$2 AND owner=$3", [db.bind(item.name) db.bind(item.version) db.bind(user.id)])
+}
+
+listing(conn: db.Database, query: Text, exact: Bool) -> Result<Text> {
+    rows = conn.mapped<Release>("SELECT name,version FROM releases WHERE withdrawn=0 AND (($2=1 AND name=$1) OR ($2=0 AND instr(name,$1)>0)) ORDER BY name,major DESC,minor DESC,patch DESC", [db.bind(query) db.bind(exact)])?
+    output = ""
+    for row in rows { output += "{row.name} {row.version}\n" }
+    Ok(output)
+}
+
+location(conn: db.Database, item: Release) -> Result<Text> {
+    rows = conn.mapped<Location>("SELECT folder FROM releases WHERE name=$1 AND version=$2", [db.bind(item.name) db.bind(item.version)])?
+    if rows.is_empty { return Err("unknown release") }
+    Ok(rows[0].folder.clone())
+}

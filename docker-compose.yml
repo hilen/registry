@@ -1,0 +1,37 @@
+name: hilen-libs
+x-beekeeper:
+  infisical:
+    project: hilen-libs
+    environment: prod
+services:
+  registry:
+    image: registry.tailf87cbe.ts.net/hilen-libs:${VERSION}
+    build:
+      context: .
+    user: "1000:1000"
+    restart: unless-stopped
+    environment:
+      HILEN_BIND: 0.0.0.0
+      GITHUB_CLIENT_ID: Ov23li1caz33Jrt15mU5
+      SIGNING_SEED: ${SIGNING_SEED:-}
+    volumes:
+      - ./data/registry:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 10s
+      retries: 5
+  tunnel:
+    image: cloudflare/cloudflared:2026.12.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:2000 run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      registry:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "cloudflared", "tunnel", "--metrics", "127.0.0.1:2000", "ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 5

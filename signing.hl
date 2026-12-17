@@ -1,0 +1,18 @@
+ssh_field(bytes: [U8]) -> Text {
+    size: [U8] = [0 0 0 U8(bytes.count)]
+    crypto.hex(size) + crypto.hex(bytes)
+}
+
+sign_index(seed: Text, message: Text) -> Result<Text> {
+    key = crypto.unhex(seed)?
+    algorithm = ssh_field("ssh-ed25519".bytes)
+    magic = crypto.hex("SSHSIG".bytes)
+    metadata = ssh_field("hilen-index".bytes) + "00000000" + ssh_field("sha256".bytes)
+    payload = crypto.unhex(magic + metadata + ssh_field(crypto.sha256(message.bytes)?))?
+    signature = crypto.ed25519_sign(key, payload)?
+    public_key = crypto.unhex(algorithm + ssh_field(crypto.ed25519_public(key)?))?
+    signed = crypto.unhex(algorithm + ssh_field(signature))?
+    blob = magic + "00000001" + ssh_field(public_key) + metadata + ssh_field(signed)
+    encoded = crypto.base64(crypto.unhex(blob)?)?
+    Ok("-----BEGIN SSH SIGNATURE-----\n{encoded}\n-----END SSH SIGNATURE-----\n")
+}

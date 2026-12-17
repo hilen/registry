@@ -1,0 +1,79 @@
+Settings { client: Text key: Text limit: I64 }
+
+send_text(stream: web.HttpStream, status: I64, body: Text) -> Result {
+    head = web.HttpHead { status: status headers: ["Content-Type": "text/plain" "Cache-Control": "no-store"] }
+    stream.write_body(head, body.bytes)
+}
+
+download(conn: db.Database, stream: web.HttpStream, target: Text) -> Result {
+    parts = target.split("/")
+    if parts.count != 4 and parts.count != 5 { return Err("invalid path") }
+    name = if parts.count == 4 { parts[1].clone() } else { "{parts[1]}/{parts[2]}" }
+    file = parts[parts.count - 1].clone()
+    if file != "index" and file != "index.sig" and not release_file(file.clone()) { return Err("invalid file") }
+    folder = location(conn, Release { name: name version: parts[parts.count - 2].clone() })?
+    response = web.HttpHead { status: 200 headers: ["Content-Type": "application/octet-stream"] }
+    stream.send_file(response, join_path(folder, file))
+}
+
+route(conn: db.Database, stream: web.HttpStream, settings: Settings) -> Result {
+    head = stream.read_head?
+    path = head.target.clone()
+    if head.method == "GET" {
+        if path == "/health" { return send_text(stream, 200, "ok") }
+        if path.starts_with("/v1/packages?name=") or path.starts_with("/v1/packages?q=") {
+            parts = path.split("=")
+            if parts.count != 2 { return Err("bad query") }
+            query = parts[1].split("%2F").join("/").split("%2f").join("/")
+            return send_text(stream, 200, listing(conn, query, parts[0] == "/v1/packages?name")?)
+        }
+        return download(conn, stream, path)
+    }
+    if head.method != "POST" { return Err("invalid method") }
+    if path == "/v1/login" { return send_text(stream, 200, start_login(settings.client)?) }
+    if path == "/v1/session" {
+        if head.chunked or head.length > 256 { return Err("invalid request") }
+        code = Text.from_bytes(stream.read_body?)?
+        return send_text(stream, 200, finish_login(conn, settings.client, code)?)
+    }
+    if not head.headers.contains("authorization") { return Err("no credentials") }
+    user = authenticate(conn, head.headers["authorization"].clone())?
+    if path == "/v1/withdraw" {
+        if head.chunked or head.length > 1024 { return Err("invalid request") }
+        fields = Text.from_bytes(stream.read_body?)?.split(" ")
+        if fields.count != 2 { return Err("invalid release") }
+        withdraw(conn, user, Release { name: fields[0].clone() version: fields[1].clone() })?
+        return send_text(stream, 200, "withdrawn")
+    }
+    if path != "/v1/publish" and path != "/v1/official" and path != "/v1/part" { return Err("unknown route") }
+    label = upload(conn, user, stream, head, settings.limit, settings.key)?
+    send_text(stream, 200, label)
+}
+
+main { serve_registry? }
+
+serve_registry -> Result {
+    client = env("GITHUB_CLIENT_ID").value_or("")
+    key = env("SIGNING_SEED").value_or("")
+    if client.is_empty or key.size != 64 { return Err("set GITHUB_CLIENT_ID and SIGNING_SEED") }
+    limit = I64(env("HILEN_RELEASE_BYTES").value_or("{DEFAULT_LIMIT}").number.value_or(0.0))
+    if limit <= 0 or limit > 10000000000 { return Err("invalid release limit") }
+    settings = Settings { client: client key: key limit: limit }
+    make_folder("data")?
+    conn = sqlite.open_database("data/registry.sqlite")?
+    schema(conn)?
+    listener = tcp_listen(env("HILEN_BIND").value_or("127.0.0.1"), 8080)?
+    while true {
+        stream = web.plain_stream(listener.accept?, web.HttpLimits { body: limit + 1048576 timeout: 60.0 })
+        route(conn, stream, settings.clone()) {
+            Ok {}
+            Err(_) {
+                send_text(stream, 400, "registry request failed") {
+                    Ok {}
+                    Err(_) {}
+                }
+            }
+        }
+    }
+    Ok
+}
