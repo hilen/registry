@@ -20,6 +20,7 @@ route(conn: db.Database, stream: web.HttpStream, settings: Settings) -> Result {
     head = stream.read_head?
     path = head.target.clone()
     if head.method == "GET" {
+        if path == "/" or path.starts_with("/?") { return serve_page(conn, stream, path) }
         if path == "/health" { return send_text(stream, 200, "ok") }
         if path.starts_with("/v1/packages?name=") or path.starts_with("/v1/packages?q=") {
             parts = path.split("=")

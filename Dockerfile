@@ -13,7 +13,7 @@ RUN mkdir -p target/native && cd target/native && \
     gcc -std=gnu23 -O2 -fPIC -c ../../libraries/crypto/native/crypto.c -o crypto.o && gcc -shared -o libhilen_crypto.so crypto.o -lcrypto && \
     gcc -std=gnu23 -O2 -fPIC -c ../../libraries/tls/native/tls.c -o tls.o && gcc -shared -o libhilen_tls.so tls.o -lssl -lcrypto
 WORKDIR /src/registry
-COPY *.hl hilen.toml ./
+COPY *.hl hilen.toml index.html ./
 RUN ../hilen/target/compiler/program -O2 .
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libsqlite3-0 libatomic1 && rm -rf /var/lib/apt/lists/*

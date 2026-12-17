@@ -1,0 +1,43 @@
+PAGE = embed_text("index.html")
+
+description(name: Text) -> Text {
+    if name == "crypto" { return "Hashes, signatures and secure random bytes" }
+    if name == "db" { return "Queries, connection pools and migrations" }
+    if name == "postgres" { return "PostgreSQL driver for db" }
+    if name == "sqlite" { return "SQLite driver for db" }
+    if name == "tls" { return "Encrypted connections and certificates" }
+    if name == "web" { return "Web servers, clients and file transfers" }
+    "Community package"
+}
+
+escape_html(value: Text) -> Text {
+    value.split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split("\"").join("&quot;")
+}
+
+catalog_page(conn: db.Database, query: Text) -> Result<Text> {
+    rows = conn.mapped<Release>("SELECT name,version FROM releases WHERE withdrawn=0 AND instr(name,lower($1))>0 ORDER BY name,major DESC,minor DESC,patch DESC", [db.bind(query.clone())])?
+    items = ""
+    previous = ""
+    count = 0
+    for row in rows {
+        if row.name == previous { continue }
+        previous = row.name.clone()
+        name = escape_html(row.name.clone())
+        version = escape_html(row.version)
+        items += "<li><div><h2>{name}</h2><span>{version}</span><p>{description(row.name)}</p></div><code>hl add {name}</code></li>\n"
+        count++
+    }
+    label = if count == 1 { "1 package" } else { "{count} packages" }
+    if count == 0 {
+        items = if query.is_empty { "<li>No packages have been published yet.</li>" } else { "<li>No packages found. <a href=\"/\">Show all packages</a></li>" }
+    }
+    Ok(PAGE.split("@count@").join(label).split("@items@").join(items).split("@query@").join(escape_html(query)))
+}
+
+serve_page(conn: db.Database, stream: web.HttpStream, path: Text) -> Result {
+    input = if path.starts_with("/?q=") { path.part(4, path.size - 1).split("&")[0].clone() } else { "" }
+    query = input.split("%2F").join("/").split("%2f").join("/").split("+").join(" ").trim.clone()
+    page = catalog_page(conn, query)?
+    head = web.HttpHead { status: 200 headers: ["Content-Type": "text/html; charset=utf-8" "Cache-Control": "no-store" "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"] }
+    stream.write_body(head, page.bytes)
+}

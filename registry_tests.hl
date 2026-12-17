@@ -48,3 +48,21 @@ test withdrawn_versions_stay_downloadable {
         Err(_) {}
     }
 }
+
+test page_lists_only_the_latest_visible_versions {
+    conn = sqlite.open_database(":memory:")!
+    schema(conn)!
+    expect(catalog_page(conn, "")!.contains("No packages have been published"))
+    user = Account { id: 20 login: "anna" }
+    for version in ["1.9.0" "1.10.0" "2.0.0"] {
+        publish(conn, user.clone(), Release { name: "anna/geo" version: version }, "files")!
+    }
+    withdraw(conn, user, Release { name: "anna/geo" version: "2.0.0" })!
+    page = catalog_page(conn, "Geo")!
+    expect(page.contains("hl add anna/geo"))
+    expect(page.contains("1.10.0"))
+    expect(not page.contains("1.9.0") and not page.contains("2.0.0"))
+    missing = catalog_page(conn, "<bad>")!
+    expect(missing.contains("No packages found") and missing.contains("&lt;bad&gt;"))
+    expect(not missing.contains("<bad>"))
+}

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hilen packages</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #fafaf7; --ink: #192522; --muted: #54645f; --line: #d7dfdb;
+  --accent: #006451; --tint: #e6f1ec; --field: white;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111918; --ink: #eef5f1; --muted: #afc1ba; --line: #344540;
+    --accent: #82e0bc; --tint: #1d3530; --field: #182321;
+  }
+}
+* { box-sizing: border-box }
+body { margin: auto; max-width: 880px; padding: 0 24px 48px; color: var(--ink); background: var(--bg); font: 16px/1.5 system-ui,sans-serif }
+header, form, li, .labels { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+header { padding: 24px 0; border-bottom: 1px solid var(--line) }
+a { color: var(--accent); text-underline-offset: 4px }
+.brand { display: inline-flex; gap: 8px; align-items: center; font-weight: 700; font-size: 20px; text-decoration: none; color: var(--ink) }
+svg { color: var(--accent) }
+h1 { margin: 40px 0 24px; font-size: clamp(32px,5vw,44px); letter-spacing: -.04em; line-height: 1.15 }
+form { gap: 8px }
+input, button { font: inherit; border-radius: 8px; padding: 12px 16px; height: 48px }
+input { flex: 1; background: var(--field); color: inherit; border: 1px solid var(--muted); min-width: 0 }
+input::placeholder { color: var(--muted) }
+button { font-weight: 600; border: none; color: var(--bg); background: var(--accent); cursor: pointer }
+button:hover { filter: brightness(.9) }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px }
+.labels { margin: 32px 0 8px; font-size: 14px; color: var(--muted) }
+ul { padding: 0; margin: 0; list-style: none }
+li { padding: 20px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere }
+h2 { display: inline; font: 650 20px/1.2 ui-monospace,monospace }
+span, p { color: var(--muted) }
+span { margin-left: 12px; font-size: 14px; font-variant-numeric: tabular-nums }
+p { margin: 4px 0 0 }
+code { padding: 8px 12px; border-radius: 8px; background: var(--tint); color: var(--accent); font: 14px/1.5 ui-monospace,monospace; user-select: all; max-width: 100% }
+@media (max-width: 600px) {
+  body { padding-inline: 16px }
+  li { align-items: flex-start; flex-direction: column }
+  .labels :last-child { display: none }
+  h1 { margin-top: 24px }
+}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><svg width="28" height="28" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><path d="M14 2 26 8v12l-12 6-12-6V8zM2 8l12 6 12-6M14 14v12M8 5l12 6v5"/></svg>Hilen</a>
+  <a href="https://hilen.dev/">Language website</a>
+</header>
+<main>
+<h1>Package registry</h1>
+<form role="search" action="/" method="get">
+  <input type="search" aria-label="Package name" placeholder="Package name" name="q" value="@query@">
+  <button>Search</button>
+</form>
+<div class="labels"><div>@count@</div><div>Install in your project</div></div>
+<ul>@items@</ul>
+</main>
+</body>
+</html>
